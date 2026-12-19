@@ -6,14 +6,15 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-A minimal, zero-dependency module lifecycle and reactive state container for TypeScript and Node.js.
+A minimal, zero-dependency module lifecycle and reactive state container for TypeScript, Node.js, and browsers (dual ESM + CommonJS).
 
 ## Features
 
-- **Strict lifecycle transitions**: enforces ordered transitions across `register` → `load` → `unload` → `unregister`.
-- **Reactive module data**: observe state mutations (`this.data.get` / `set` / `addListener` / `removeListener`).
-- **Scoped instance stash**: share typed in-memory caches (`Map`, connections, timers) across lifecycle hooks and methods via `this`.
-- **Unified method entry**: invoke module methods through `container.execute(name, ...args)`.
+- **Zero-annotation TypeScript inference**: 100% automatic type inference across `data()`, `stash()`, `method`, and `container.execute(...)` via an isolated `ModuleContext`.
+- **7-state mutex lifecycle FSM**: enforces strict transitions across steady states (`idle` / `registered` / `running`) and transitional states (`registering` / `loading` / `unloading` / `unregistering`), with forward rollback, reverse forced teardown, optional `lifecycleTimeoutMs`, and `onStatusChange`.
+- **Atomic reactive `ModuleData`**: supports `get`, `set`, two-phase atomic `patch`, reference-stable frozen `getSnapshot()` (`Object.is`), `touch`, field-level `addListener`, and transaction-level `subscribe`.
+- **LIFO scoped cleanup**: register teardown callbacks via `this.onUnload(disposer)` and `this.onUnregister(disposer)` with reverse-order execution and `AggregateError` aggregation.
+- **Guarded method execution**: invoke module methods through `container.execute(name, ...args)` (enforces `status === 'running'` by default).
 
 ## Install
 
@@ -26,59 +27,79 @@ npm install @itharbors/module
 ```ts
 import { generateModule } from '@itharbors/module';
 
-export const counterModule = generateModule<{
-  cache: Map<string, number>;
-}>({
-  data() {
-    return { count: 10 };
-  },
+export const counterModule = generateModule({
+  data: () => ({ count: 10, label: 'clicks' }),
+  stash: () => ({
+    cache: new Map<string, number>(),
+  }),
 
   register() {
-    this.cache = new Map();
-  },
-
-  load() {
-    this.cache.set('bootedAt', Date.now());
-    this.data.addListener('count', (next, prev) => {
-      console.log(`count changed: ${prev} -> ${next}`);
+    this.stash.cache.set('registeredAt', Date.now());
+    this.onUnregister(() => {
+      this.stash.cache.clear();
     });
   },
 
-  unload() {
-    this.cache.clear();
+  load() {
+    this.stash.cache.set('bootedAt', Date.now());
+    // Automatically unsubscribed when `unload` completes (or if `load` fails)
+    this.onUnload(
+      this.data.addListener('count', (next, prev) => {
+        console.log(`count changed: ${prev} -> ${next}`);
+      })
+    );
   },
-
-  unregister() {},
 
   method: {
     async increment(step: number) {
-      const next = (this.data.get('count') as number) + step;
+      const next = this.data.get('count') + step;
       this.data.set('count', next);
       return next;
     },
   },
 });
 
-await counterModule.run('register');
-await counterModule.run('load');
+const stopWatchingStatus = counterModule.onStatusChange((next, prev) => {
+  console.log(`status: ${prev} -> ${next}`);
+});
 
-const total = await counterModule.execute('increment', 2); // 12
+await counterModule.run('register'); // idle -> registering -> registered
+await counterModule.run('load');     // registered -> loading -> running
 
-await counterModule.run('unload');
-await counterModule.run('unregister');
+const total = await counterModule.execute('increment', 2); // Promise<number> -> 12
+const snapshot = counterModule.data.getSnapshot();         // Readonly<{ count: 12, label: 'clicks' }>
+
+await counterModule.run('unload');     // running -> unloading -> registered
+await counterModule.run('unregister'); // registered -> unregistering -> idle (resets data & stash)
+stopWatchingStatus();
 ```
-
-> **Note on npm `v0.2.2` compatibility**: In `v0.2.2` on npm, the method dispatcher was spelled `execture(...)`. Source builds expose `execute(...)` while retaining `execture(...)` as a backward-compatible alias.
 
 ## Lifecycle State Machine
 
 ```text
-idle  ──run('register')──▶  pendding  ──run('load')──▶  running
- ▲                             ▲                          │
- └────run('unregister')────────┴──────run('unload')───────┘
+idle ──run('register')──▶ registering ──▶ registered ──run('load')──▶ loading ──▶ running
+ ▲                            │             ▲   │                       │           │
+ │       (rollback on error) ◀┘             │   │  (rollback on error) ◀┘           │
+ │                                          │   └────────── unloading ◀─run('unload')┘
+ └────────────── unregistering ◀────────────┘
+              run('unregister')
 ```
 
-Calling a hook out of order throws `Error('The life cycle cannot be executed')`.
+- Concurrent or out-of-order `run(name)` calls throw `Error: Invalid lifecycle transition: cannot run "${name}" while module status is "${status}"`.
+- Forward transitions (`register` / `load`) roll back to the previous steady state and run scoped disposers on error; reverse transitions (`unload` / `unregister`) force cleanup and land in `registered` / `idle` before rethrowing errors to prevent zombie modules.
+
+## Design Documentation (Single Source of Truth)
+
+The [`docs/`](./docs/README.md) directory is the **Single Source of Truth (SSOT)** for all architecture specifications, API/type contracts, ADRs, and evolution roadmaps in this repository. Any design, lifecycle, or public API change must be updated in `docs/` first:
+
+- [Design Docs Index & SSOT Governance](./docs/README.md)
+- [01. Overview, Design Principles & Glossary](./docs/01-overview-and-principles.md)
+- [02. Architecture & Runtime Context Model](./docs/02-architecture.md)
+- [03. Lifecycle State Machine Specification](./docs/03-lifecycle-state-machine.md)
+- [04. Reactive Data (`ModuleData`) & `Stash` Specification](./docs/04-reactive-data-and-stash.md)
+- [05. Type System & Public API Contract](./docs/05-type-system-and-api-spec.md)
+- [06. Competitor Analysis, Known Issues & Roadmap](./docs/06-competitors-and-roadmap.md)
+- [Architecture Decision Records (ADRs)](./docs/adr/README.md)
 
 ## Development
 

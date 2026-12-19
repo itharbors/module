@@ -1,5 +1,6 @@
 /source
 /.github
 /test
-/tsconfig.json
+/docs
+/tsconfig*.json
 *.map

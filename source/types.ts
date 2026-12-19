@@ -1,44 +1,81 @@
-import type { ModuleData } from './module-data.ts';
+import type { ModuleData } from './module-data.js';
 
-// Methods 属性的定义
-export type TMethod = Record<string, (...args: any) => any>;
+export type TData = Record<string, unknown>;
+export type TStash = Record<string, unknown>;
+export type TMethod = Record<string, (...args: any[]) => any>;
 
-// Data 属性的定义
-export type TData = Record<string, any>;
+export type TModuleLifeCycleKeys = 'register' | 'load' | 'unload' | 'unregister';
 
-// 生命周期的钩子列表
-export type TModuleLifeCycleKeys = 'register' | 'unregister' | 'load' | 'unload';
+/**
+ * Module container lifecycle states (3 steady states + 4 transitional states).
+ */
+export type TModuleStatus =
+    | 'idle'
+    | 'registering'
+    | 'registered'
+    | 'loading'
+    | 'running'
+    | 'unloading'
+    | 'unregistering';
 
-export type TModuleStatus = 'idle' | 'pendding' | 'running';
+export type TStatusListener = (
+    status: TModuleStatus,
+    prevStatus: TModuleStatus
+) => void;
 
-// 模块生命周期相关函数
-export type TModuleLifeCycle = {
-    register?: () => void;
-    unregister?: () => void;
-    load?: () => void;
-    unload?: () => void;
+export interface ModuleContainerOptions {
+    /**
+     * Whether to allow calling execute() when module status is "registered" (in addition to "running").
+     * Defaults to false.
+     */
+    allowExecuteWhenNotRunning?: boolean;
+
+    /**
+     * Maximum timeout in milliseconds (positive integer) for a single lifecycle hook execution.
+     * Defaults to undefined (no timeout limit).
+     */
+    lifecycleTimeoutMs?: number;
 }
 
-// 模块扩展数据相关属性
-export type TModuleExtraData<M, D> = {
-    // 方法集合
-    method: M;
+export type TDisposer = () => void | Promise<void>;
 
-    // 返回实例的数据
-    data: D;
-
-    // 暂存区域，一般放一些临时对象，例如 map、array 等缓存
-    // stash: S;
+export type DataChange<
+    Data extends TData,
+    K extends keyof Data = keyof Data,
+> = {
+    readonly key: K;
+    readonly value: Data[K];
+    readonly legacy: Data[K];
 };
 
-// 聚合模块定义
+/**
+ * Isolated execution context bound to `this` inside lifecycle hooks and module methods.
+ * Intentionally does not reference `Method` to prevent circular `ThisType` inference collapse.
+ */
+export interface ModuleContext<
+    Data extends TData = {},
+    Stash extends TStash = {},
+> {
+    readonly data: ModuleData<Data>;
+    readonly stash: Stash;
+    readonly status: TModuleStatus;
+    onUnload(disposer: TDisposer): void;
+    onUnregister(disposer: TDisposer): void;
+}
+
+export type TModuleLifeCycle = {
+    register?: () => void | Promise<void>;
+    load?: () => void | Promise<void>;
+    unload?: () => void | Promise<void>;
+    unregister?: () => void | Promise<void>;
+};
+
 export type TModule<
-    C extends {} = {},
-    M = TMethod,
-    D extends () => TData = () => TData,
-> = TModuleLifeCycle & 
-    TModuleExtraData<M, D> & 
-    ThisType<
-        { data: ModuleData<ReturnType<D>> } &
-        C
-    >;
+    Data extends TData = {},
+    Stash extends TStash = {},
+    Method extends TMethod = {},
+> = TModuleLifeCycle & {
+    data?: () => Data;
+    stash?: () => Stash;
+    method?: Method;
+} & ThisType<ModuleContext<Data, Stash>>;
