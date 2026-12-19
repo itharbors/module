@@ -1,15 +1,31 @@
 {
   "name": "@itharbors/module",
   "version": "0.2.2",
-  "description": "",
+  "description": "Minimal zero-dependency module lifecycle and reactive state container for TypeScript and Node.js.",
   "main": "dist/index.js",
+  "types": "dist/index.d.ts",
   "scripts": {
     "build": "npx tsc",
     "merge": "npx dts-bundle-generator -o type.d.ts ./dist/index.d.ts",
-    "prepublish": "npm run merge",
+    "prepublishOnly": "npm run build && npm run merge",
     "test": "node --test ./test/*.spec.js",
     "ci": "npm install && npm run build && npm run test"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/itharbors/module.git"
+  },
+  "homepage": "https://github.com/itharbors/module#readme",
+  "bugs": {
+    "url": "https://github.com/itharbors/module/issues"
+  },
+  "keywords": [
+    "module",
+    "lifecycle",
+    "state-container",
+    "typescript",
+    "nodejs"
+  ],
   "author": "VisualSJ",
   "license": "MIT",
   "publishConfig": {

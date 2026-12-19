@@ -73,12 +73,19 @@ export class ModuleContainer<C extends {} = {}, M extends TMethod = TMethod, D e
     }
 
     /**
-     * 执行一个 methods 里的函数
-     * @param name 
+     * Execute a method defined on the module
+     * @param name
      */
-    public async execture<K extends keyof M>(name: K, ...args: Parameters<M[K]>): Promise<ReturnType<M[K]>> {
+    public async execute<K extends keyof M>(name: K, ...args: Parameters<M[K]>): Promise<ReturnType<M[K]>> {
         const methods = this._module['method'] as M;
         const result = await methods[name].call(this.stash, ...args);
         return result;
+    }
+
+    /**
+     * @deprecated Use `execute(name, ...args)` instead. Retained for backward compatibility with v0.2.x.
+     */
+    public async execture<K extends keyof M>(name: K, ...args: Parameters<M[K]>): Promise<ReturnType<M[K]>> {
+        return this.execute(name, ...args);
     }
 }
